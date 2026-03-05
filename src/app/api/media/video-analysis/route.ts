@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
 import path from 'path';
@@ -8,7 +8,7 @@ import { ApiResponse } from '@/types/common';
 import { TIMEOUT_5S } from '@/lib/constants/constants';
 // 移除字幕提取器导入，现在只专注于音频分析
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 // 音频转写结果接口
 interface VideoAnalysisResult {
@@ -106,7 +106,7 @@ function validateVideoUrl(url: string): boolean {
 // 检查ffmpeg是否可用
 async function checkFFmpegAvailability(): Promise<boolean> {
   try {
-    await execAsync('ffmpeg -version', { timeout: TIMEOUT_5S });
+    await execFileAsync('ffmpeg', ['-version'], { timeout: TIMEOUT_5S });
     return true;
   } catch (error) {
 
@@ -134,15 +134,14 @@ async function extractAudioFromUrl(videoUrl: string, sessionId: string): Promise
   try {
     // 使用ffmpeg直接从URL提取音频，不下载视频文件
     
-    const command = `ffmpeg -i "${videoUrl}" -vn -acodec pcm_s16le -ar 16000 -ac 1 "${audioPath}"`;
-    const { stdout, stderr } = await execAsync(command, {
+    const args = ['-i', videoUrl, '-vn', '-acodec', 'pcm_s16le', '-ar', '16000', '-ac', '1', audioPath];
+    const { stdout, stderr } = await execFileAsync('ffmpeg', args, {
       timeout: 1800000, // 30分钟超时，支持长视频
       maxBuffer: 1024 * 1024 * 50 // 50MB buffer，支持更大的音频文件
     });
 
     // 获取音频信息
-    const probeCommand = `ffprobe -v quiet -print_format json -show_format "${audioPath}"`;
-    const { stdout: probeOutput } = await execAsync(probeCommand);
+    const { stdout: probeOutput } = await execFileAsync('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_format', audioPath]);
     const audioInfo = JSON.parse(probeOutput);
 
     const duration = parseFloat(audioInfo.format.duration) || 0;

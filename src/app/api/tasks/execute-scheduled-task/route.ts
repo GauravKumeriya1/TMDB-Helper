@@ -2,13 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { StorageManager, TMDBItem, Season, Episode, ScheduledTask } from '@/lib/data/storage';
 // import { readItems } from '@/lib/server-storage'; // 替换为StorageManager
 import path from 'path';
-import { exec } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
 import { ServerConfigManager } from '@/lib/data/server-config-manager'
 import { logger } from '@/lib/utils/logger';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 // 接口定义
 interface ExecuteTaskRequest {
@@ -33,18 +33,18 @@ interface ExecuteTaskRequest {
 /**
  * 执行TMDB-Import命令
  */
-async function executeTMDBImportCommand(command: string, workingDirectory: string): Promise<{ stdout: string, stderr: string }> {
+async function executeTMDBImportCommand(args: string[], workingDirectory: string): Promise<{ stdout: string, stderr: string }> {
     try {
         // 确保工作目录存在
         if (!fs.existsSync(workingDirectory)) {
             throw new Error(`工作目录不存在: ${workingDirectory}`);
         }
 
-        logger.info(`[API] [执行命令] ${command} (在${workingDirectory})`);
+        logger.info(`[API] [执行命令] python ${args.join(' ')} (在${workingDirectory})`);
 
         // 检查Python是否可用
         try {
-            await execAsync('python --version');
+            await execFileAsync('python', ['--version']);
         } catch (pythonError) {
             
             throw new Error('Python不可用，请确保已安装Python并添加到PATH中');
@@ -52,7 +52,7 @@ async function executeTMDBImportCommand(command: string, workingDirectory: strin
 
         // 执行命令
         
-        const { stdout, stderr } = await execAsync(command, {
+        const { stdout, stderr } = await execFileAsync('python', args, {
             cwd: workingDirectory,
             timeout: 180000 // 设置3分钟超时
         });
@@ -437,15 +437,57 @@ async function writeCSVFile(filePath: string, content: string): Promise<void> {
  * 执行TMDB上传命令
  */
 async function executeTMDBUpload(csvFilePath: string, workingDirectory: string, autoConfirm: boolean = false): Promise<{ stdout: string, stderr: string }> {
-    // 构建上传命令
-    let uploadCommand = `python -m tmdb-import.importor -f "${csvFilePath}"`;
+    // 构建上传命令参数
+    const args = ['-m', 'tmdb-import.importor', '-f', csvFilePath];
 
-    // 如果需要自动确认，使用echo y | 前缀
     if (autoConfirm) {
-        uploadCommand = `echo y | ${uploadCommand}`;
+        // 如果需要自动确认，使用 spawn 来管道式写入 'y'
+        return new Promise(async (resolve, reject) => {
+            // 检查Python是否可用
+            try {
+                await execFileAsync('python', ['--version']);
+            } catch (pythonError) {
+                reject(new Error('Python不可用，请确保已安装Python并添加到PATH中'));
+                return;
+            }
+
+            logger.info(`[API] [执行命令] python ${args.join(' ')} (带自动确认, 在${workingDirectory})`);
+
+            const child = spawn('python', args, {
+                cwd: workingDirectory,
+                timeout: 180000
+            });
+
+            let stdout = '';
+            let stderr = '';
+
+            child.stdout.on('data', (data) => {
+                stdout += data.toString();
+            });
+
+            child.stderr.on('data', (data) => {
+                stderr += data.toString();
+            });
+
+            // 写入 'y' 并回车以自动确认
+            child.stdin.write('y\n');
+            child.stdin.end();
+
+            child.on('close', (code) => {
+                if (code !== 0) {
+                    reject(new Error(`命令执行失败，退出码: ${code}\n${stderr}`));
+                } else {
+                    resolve({ stdout, stderr });
+                }
+            });
+
+            child.on('error', (err) => {
+                reject(err);
+            });
+        });
     }
 
-    return executeTMDBImportCommand(uploadCommand, workingDirectory);
+    return executeTMDBImportCommand(args, workingDirectory);
 }
 
 /**
@@ -698,18 +740,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             }, { status: 500 });
         }
 
-        // 构建导出命令
-        let extractCommand = `python -m tmdb-import.extractor -u "${item.platformUrl}" -s ${requestData.action.seasonNumber}`;
+        // 构建导出命令参数
+        const extractArgs = ['-m', 'tmdb-import.extractor', '-u', item.platformUrl, '-s', requestData.action.seasonNumber.toString()];
 
         // 执行导出命令
-        const { stdout, stderr } = await executeTMDBImportCommand(extractCommand, tmdbImportDir);
+        const { stdout, stderr } = await executeTMDBImportCommand(extractArgs, tmdbImportDir);
 
         // 检查是否有错误
         if (stderr && !stdout) {
             return NextResponse.json({
                 error: '执行TMDB导出命令失败',
                 details: stderr,
-                command: extractCommand
+                command: `python ${extractArgs.join(' ')}`
             }, { status: 500 });
         }
 

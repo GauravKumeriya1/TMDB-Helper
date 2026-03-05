@@ -3,12 +3,12 @@
  * 支持从视频中提取内嵌字幕和外挂字幕文件
  */
 
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
 import path from 'path';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export interface SubtitleTrack {
   index: number;
@@ -47,8 +47,7 @@ export class SubtitleExtractor {
    */
   async detectSubtitleTracks(videoPath: string): Promise<SubtitleTrack[]> {
     try {
-      const command = `ffprobe -v quiet -print_format json -show_streams "${videoPath}"`;
-      const { stdout } = await execAsync(command);
+      const { stdout } = await execFileAsync('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_streams', videoPath]);
       const data = JSON.parse(stdout);
       
       const subtitleTracks: SubtitleTrack[] = [];
@@ -88,9 +87,9 @@ export class SubtitleExtractor {
       
       // 使用ffmpeg提取字幕
       const streamSelector = trackIndex !== undefined ? `0:s:${trackIndex}` : '0:s:0';
-      const command = `ffmpeg -i "${videoPath}" -map ${streamSelector} -c:s srt "${outputPath}"`;
+      const args = ['-i', videoPath, '-map', streamSelector, '-c:s', 'srt', outputPath];
       
-      await execAsync(command, { timeout: 120000 }); // 2分钟超时
+      await execFileAsync('ffmpeg', args, { timeout: 120000 }); // 2分钟超时
       
       // 读取提取的字幕文件
       const subtitleContent = await fs.readFile(outputPath, 'utf-8');
