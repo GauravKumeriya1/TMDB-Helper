@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import path from 'path';
 import fs from 'fs';
 import { logger } from '@/lib/utils/logger';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 /**
  * POST /api/execute-platform-extraction - 执行播出平台抓取
@@ -31,11 +31,15 @@ export async function POST(request: NextRequest) {
       }, { status: 500 });
     }
     
-    // 构建播出平台抓取命令
-    const extractCommand = `python -m tmdb-import ${headlessMode ? '--headless' : ''} "${platformUrl}"`;
+    // 构建播出平台抓取命令参数
+    const args = ['-m', 'tmdb-import'];
+    if (headlessMode) {
+      args.push('--headless');
+    }
+    args.push(platformUrl);
 
     try {
-      const { stdout, stderr } = await execAsync(extractCommand, {
+      const { stdout, stderr } = await execFileAsync('python', args, {
         cwd: tmdbImportDir,
         timeout: 300000 // 5分钟超时
       });
@@ -119,7 +123,7 @@ export async function POST(request: NextRequest) {
         success: false,
         error: '播出平台抓取命令执行失败',
         details: {
-          command: extractCommand,
+          command: `python ${args.join(' ')}`,
           workingDir: tmdbImportDir,
           errorMessage: execError instanceof Error ? execError.message : String(execError),
           errorCode: execError instanceof Error && 'code' in execError ? (execError as Error & { code?: unknown }).code : undefined,
