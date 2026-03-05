@@ -306,6 +306,58 @@ export class TaskManager extends StorageBase {
   }
 
   /**
+   * 批量更新定时任务
+   */
+  static async updateScheduledTasks(
+    updatedTasks: ScheduledTask[],
+  ): Promise<boolean> {
+    try {
+      if (!updatedTasks.length) return true;
+
+      const items = await this.getItemsWithRetry();
+      const now = new Date().toISOString();
+
+      const normalizedTasks = updatedTasks.map((task) => {
+        const normalizedTask = this.normalizeTask(task);
+        if (!normalizedTask.itemTitle || !normalizedTask.itemTmdbId) {
+          const relatedItem = items.find((item) => item.id === normalizedTask.itemId);
+          if (relatedItem) {
+            if (!normalizedTask.itemTitle) normalizedTask.itemTitle = relatedItem.title;
+            if (!normalizedTask.itemTmdbId) normalizedTask.itemTmdbId = (relatedItem as any).tmdbId;
+          }
+        }
+        normalizedTask.updatedAt = now;
+        return normalizedTask;
+      });
+
+      // 调用服务端API批量更新任务
+      const response = await fetch('/api/tasks/scheduled-tasks', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(normalizedTasks),
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+
+      const result = await response.json();
+      if (!result.success) {
+        throw new Error(result.error || '批量更新定时任务失败');
+      }
+
+      // 清除缓存
+      this.clearScheduledTasksCache();
+      return true;
+    } catch (error) {
+      logger.error('[TaskManager] 批量更新定时任务失败:', error);
+      return false;
+    }
+  }
+
+  /**
    * 删除定时任务
    */
   static async deleteScheduledTask(id: string): Promise<boolean> {
@@ -331,6 +383,40 @@ export class TaskManager extends StorageBase {
       return true;
     } catch (_error) {
       // console.error('[TaskManager] 删除定时任务失败:', error);
+      return false;
+    }
+  }
+
+  /**
+   * 批量删除定时任务
+   */
+  static async deleteScheduledTasks(ids: string[]): Promise<boolean> {
+    try {
+      if (!ids.length) return true;
+
+      // 调用服务端API批量删除任务
+      const response = await fetch('/api/tasks/scheduled-tasks', {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ ids }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+
+      const result = await response.json();
+      if (!result.success) {
+        throw new Error(result.error || '批量删除定时任务失败');
+      }
+
+      // 清除缓存
+      this.clearScheduledTasksCache();
+      return true;
+    } catch (error) {
+      logger.error('[TaskManager] 批量删除定时任务失败:', error);
       return false;
     }
   }

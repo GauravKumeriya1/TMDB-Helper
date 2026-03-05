@@ -121,6 +121,36 @@ export function updateScheduledTask(
 }
 
 /**
+ * 批量更新定时任务
+ */
+export function updateScheduledTasks(
+  updatedTasks: ScheduledTask[],
+  userId: string = 'user_admin_system',
+): boolean {
+  try {
+    const tasks = readScheduledTasks(userId);
+    let hasChanges = false;
+
+    for (const updatedTask of updatedTasks) {
+      const taskIndex = tasks.findIndex((t) => t.id === updatedTask.id);
+      if (taskIndex === -1) {
+        tasks.push(updatedTask);
+      } else {
+        tasks[taskIndex] = updatedTask;
+      }
+      hasChanges = true;
+    }
+
+    if (!hasChanges) return true;
+
+    logger.debug('ServerScheduledTasks', `批量更新 ${updatedTasks.length} 个任务`);
+    return writeScheduledTasks(tasks, userId);
+  } catch (error) {
+    return false;
+  }
+}
+
+/**
  * 删除定时任务
  */
 export function deleteScheduledTask(
@@ -135,6 +165,29 @@ export function deleteScheduledTask(
       return false;
     }
 
+    return writeScheduledTasks(filteredTasks, userId);
+  } catch (error) {
+    return false;
+  }
+}
+
+/**
+ * 批量删除定时任务
+ */
+export function deleteScheduledTasks(
+  taskIds: string[],
+  userId: string = 'user_admin_system',
+): boolean {
+  try {
+    const tasks = readScheduledTasks(userId);
+    const taskIdSet = new Set(taskIds);
+    const filteredTasks = tasks.filter((t) => !taskIdSet.has(t.id));
+
+    if (filteredTasks.length === tasks.length) {
+      return false;
+    }
+
+    logger.debug('ServerScheduledTasks', `批量删除 ${taskIds.length} 个任务`);
     return writeScheduledTasks(filteredTasks, userId);
   } catch (error) {
     return false;

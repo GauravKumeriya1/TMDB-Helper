@@ -1084,45 +1084,49 @@ export default function GlobalScheduledTasksDialog({ open, onOpenChange }: Globa
     setIsBatchProcessing(true)
     
     try {
-      const updatedTasks: ScheduledTask[] = []
+      const tasksToUpdate: ScheduledTask[] = []
       
       for (const taskId of selectedTasks) {
         const task = tasks.find(t => t.id === taskId)
         if (task && !task.enabled) {
-          const updatedTask = {
+          tasksToUpdate.push({
             ...task,
             enabled: true,
             updatedAt: new Date().toISOString()
-          }
-          
-          const success = await StorageManager.updateScheduledTask(updatedTask)
-          if (success) {
-            await taskScheduler.scheduleTask(updatedTask)
-            updatedTasks.push(updatedTask)
-          }
+          })
         }
       }
       
-      if (updatedTasks.length > 0) {
-        // 更新本地任务列表
-        setTasks(prev => 
-          prev.map(task => {
-            const updatedTask = updatedTasks.find(t => t.id === task.id)
-            return updatedTask || task
-          })
-        )
+      if (tasksToUpdate.length > 0) {
+        const success = await StorageManager.updateScheduledTasks(tasksToUpdate)
         
-        toast({
-          title: "批量操作成功",
-          description: `已启用 ${updatedTasks.length} 个任务`,
-        })
+        if (success) {
+          // 更新调度器
+          for (const task of tasksToUpdate) {
+            await taskScheduler.scheduleTask(task)
+          }
 
-        // 操作完成后退出选择模式
-        setIsSelectionMode(false)
-        setSelectedTasks(new Set())
+          // 更新本地任务列表
+          setTasks(prev =>
+            prev.map(task => {
+              const updatedTask = tasksToUpdate.find(t => t.id === task.id)
+              return updatedTask || task
+            })
+          )
+
+          toast({
+            title: "批量操作成功",
+            description: `已启用 ${tasksToUpdate.length} 个任务`,
+          })
+
+          // 操作完成后退出选择模式
+          setIsSelectionMode(false)
+          setSelectedTasks(new Set())
+        } else {
+          throw new Error("批量更新失败")
+        }
       }
     } catch (error) {
-      
       toast({
         title: "批量操作失败",
         description: "无法启用部分或全部任务",
@@ -1140,45 +1144,49 @@ export default function GlobalScheduledTasksDialog({ open, onOpenChange }: Globa
     setIsBatchProcessing(true)
     
     try {
-      const updatedTasks: ScheduledTask[] = []
+      const tasksToUpdate: ScheduledTask[] = []
       
       for (const taskId of selectedTasks) {
         const task = tasks.find(t => t.id === taskId)
         if (task && task.enabled) {
-          const updatedTask = {
+          tasksToUpdate.push({
             ...task,
             enabled: false,
             updatedAt: new Date().toISOString()
-          }
-          
-          const success = await StorageManager.updateScheduledTask(updatedTask)
-          if (success) {
-            await taskScheduler.updateTask(updatedTask)
-            updatedTasks.push(updatedTask)
-          }
+          })
         }
       }
       
-      if (updatedTasks.length > 0) {
-        // 更新本地任务列表
-        setTasks(prev => 
-          prev.map(task => {
-            const updatedTask = updatedTasks.find(t => t.id === task.id)
-            return updatedTask || task
-          })
-        )
+      if (tasksToUpdate.length > 0) {
+        const success = await StorageManager.updateScheduledTasks(tasksToUpdate)
         
-        toast({
-          title: "批量操作成功",
-          description: `已禁用 ${updatedTasks.length} 个任务`,
-        })
+        if (success) {
+          // 更新调度器
+          for (const task of tasksToUpdate) {
+            await taskScheduler.updateTask(task)
+          }
 
-        // 操作完成后退出选择模式
-        setIsSelectionMode(false)
-        setSelectedTasks(new Set())
+          // 更新本地任务列表
+          setTasks(prev =>
+            prev.map(task => {
+              const updatedTask = tasksToUpdate.find(t => t.id === task.id)
+              return updatedTask || task
+            })
+          )
+
+          toast({
+            title: "批量操作成功",
+            description: `已禁用 ${tasksToUpdate.length} 个任务`,
+          })
+
+          // 操作完成后退出选择模式
+          setIsSelectionMode(false)
+          setSelectedTasks(new Set())
+        } else {
+          throw new Error("批量更新失败")
+        }
       }
     } catch (error) {
-      
       toast({
         title: "批量操作失败",
         description: "无法禁用部分或全部任务",
@@ -1196,18 +1204,12 @@ export default function GlobalScheduledTasksDialog({ open, onOpenChange }: Globa
     setIsBatchProcessing(true)
     
     try {
-      const deletedTaskIds: string[] = []
+      const idsToDelete = Array.from(selectedTasks)
+      const success = await StorageManager.deleteScheduledTasks(idsToDelete)
       
-      for (const taskId of selectedTasks) {
-        const success = await StorageManager.deleteScheduledTask(taskId)
-        if (success) {
-          deletedTaskIds.push(taskId)
-        }
-      }
-      
-      if (deletedTaskIds.length > 0) {
+      if (success) {
         // 更新本地任务列表
-        setTasks(prev => prev.filter(task => !deletedTaskIds.includes(task.id)))
+        setTasks(prev => prev.filter(task => !selectedTasks.has(task.id)))
         
         // 清空选中状态并退出选择模式
         setSelectedTasks(new Set())
@@ -1215,11 +1217,12 @@ export default function GlobalScheduledTasksDialog({ open, onOpenChange }: Globa
 
         toast({
           title: "批量删除成功",
-          description: `已删除 ${deletedTaskIds.length} 个任务`,
+          description: `已删除 ${idsToDelete.length} 个任务`,
         })
+      } else {
+        throw new Error("批量删除失败")
       }
     } catch (error) {
-      
       toast({
         title: "批量删除失败",
         description: "无法删除部分或全部任务",
@@ -1271,56 +1274,36 @@ export default function GlobalScheduledTasksDialog({ open, onOpenChange }: Globa
         throw new Error("找不到选择的项目");
       }
       
-      const updatedTasks: ScheduledTask[] = [];
-      const failedTaskIds: string[] = [];
+      const tasksToUpdate = tasksToRelink.map(task => ({
+        ...task,
+        itemId: selectedItemId,
+        lastRunError: null, // 清除错误信息
+        updatedAt: new Date().toISOString()
+      }));
       
-      // 逐个更新任务
-      for (const task of tasksToRelink) {
-        const updatedTask = {
-          ...task,
-          itemId: selectedItemId,
-          lastRunError: null, // 清除错误信息
-          updatedAt: new Date().toISOString()
-        };
-        
-        const success = await StorageManager.updateScheduledTask(updatedTask);
-        if (success) {
-          updatedTasks.push(updatedTask);
-        } else {
-          failedTaskIds.push(task.id);
-        }
-      }
+      const success = await StorageManager.updateScheduledTasks(tasksToUpdate);
       
-      // 更新本地任务列表
-      if (updatedTasks.length > 0) {
+      if (success) {
+        // 更新本地任务列表
         setTasks(prev => 
           prev.map(t => {
-            const updatedTask = updatedTasks.find(ut => ut.id === t.id);
+            const updatedTask = tasksToUpdate.find(ut => ut.id === t.id);
             return updatedTask || t;
           })
         );
         
         toast({
           title: "批量关联成功",
-          description: `已将 ${updatedTasks.length} 个任务重新关联到项目: ${selectedItem.title}`,
+          description: `已将 ${tasksToUpdate.length} 个任务重新关联到项目: ${selectedItem.title}`,
         });
+
+        // 关闭对话框
+        setShowBatchRelinkDialog(false);
+        setTasksToRelink([]);
+      } else {
+        throw new Error("批量更新失败");
       }
-      
-      // 如果有失败的任务，显示警告
-      if (failedTaskIds.length > 0) {
-        toast({
-          title: "部分任务关联失败",
-          description: `${failedTaskIds.length} 个任务关联失败，请稍后重试`,
-          variant: "destructive"
-        });
-      }
-      
-      // 关闭对话框
-      setShowBatchRelinkDialog(false);
-      setTasksToRelink([]);
-      
     } catch (error) {
-      
       toast({
         title: "批量关联失败",
         description: error instanceof Error ? error.message : "无法更新任务关联",

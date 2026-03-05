@@ -23,7 +23,9 @@ export class StorageManager {
   static getScheduledTasks = TaskManager.getScheduledTasks;
   static addScheduledTask = TaskManager.addScheduledTask;
   static updateScheduledTask = TaskManager.updateScheduledTask;
+  static updateScheduledTasks = TaskManager.updateScheduledTasks;
   static deleteScheduledTask = TaskManager.deleteScheduledTask;
+  static deleteScheduledTasks = TaskManager.deleteScheduledTasks;
   static getRelatedScheduledTasks = TaskManager.getRelatedScheduledTasks;
   static getItemScheduledTasks = TaskManager.getItemScheduledTasks;
   static forceRefreshScheduledTasks = TaskManager.forceRefreshScheduledTasks;
