@@ -12,12 +12,12 @@
 
 import { logger } from '@/lib/utils/logger'
 
-class StorageService {
+export class StorageService {
   private static instance: StorageService;
   private isAvailable: boolean = false;
 
   private constructor() {
-    this.isAvailable = this.checkAvailability();
+    this.isAvailable = StorageService.checkAvailability(typeof window !== 'undefined' ? window : undefined);
   }
 
   /**
@@ -32,16 +32,19 @@ class StorageService {
 
   /**
    * Check if localStorage is available
+   *
+   * @param win - Optional window object for testing
+   * @returns True if localStorage is available and working
    */
-  private checkAvailability(): boolean {
+  public static checkAvailability(win?: any): boolean {
     try {
-      if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
+      if (typeof win === 'undefined' || typeof win.localStorage === 'undefined') {
         return false;
       }
 
       const testKey = '__storage_test__';
-      window.localStorage.setItem(testKey, 'test');
-      window.localStorage.removeItem(testKey);
+      win.localStorage.setItem(testKey, 'test');
+      win.localStorage.removeItem(testKey);
       return true;
     } catch (error) {
       logger.warn('[StorageService] localStorage is not available', error);
