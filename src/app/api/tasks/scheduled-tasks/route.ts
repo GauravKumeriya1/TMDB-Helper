@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { readScheduledTasks, writeScheduledTasks, addScheduledTask, updateScheduledTask, deleteScheduledTask } from '@/lib/data/server-scheduled-tasks'
+import { readScheduledTasks, writeScheduledTasks, addScheduledTask, updateScheduledTask, deleteScheduledTask, updateScheduledTasks, deleteScheduledTasks } from '@/lib/data/server-scheduled-tasks'
 import type { ScheduledTask } from '@/lib/data/storage'
 
 // Ensure Node.js runtime for fs/path usage
@@ -71,9 +71,26 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const task: ScheduledTask = await request.json()
+    const body = await request.json()
     
-    // 验证必要字段
+    // 支持批量更新
+    if (Array.isArray(body)) {
+      const success = updateScheduledTasks(body)
+      if (success) {
+        return NextResponse.json({
+          success: true,
+          message: `批量更新 ${body.length} 个任务成功`
+        })
+      } else {
+        return NextResponse.json({
+          success: false,
+          error: '批量更新任务失败'
+        }, { status: 500 })
+      }
+    }
+
+    // 单个更新
+    const task: ScheduledTask = body
     if (!task.id) {
       return NextResponse.json({
         success: false,
@@ -82,7 +99,6 @@ export async function PUT(request: NextRequest) {
     }
     
     const success = updateScheduledTask(task)
-    
     if (success) {
       return NextResponse.json({
         success: true,
@@ -95,7 +111,6 @@ export async function PUT(request: NextRequest) {
       }, { status: 500 })
     }
   } catch (error) {
-    
     return NextResponse.json({
       success: false,
       error: '更新定时任务失败'
@@ -108,28 +123,38 @@ export async function DELETE(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const taskId = searchParams.get('id')
     
-    if (!taskId) {
-      return NextResponse.json({
-        success: false,
-        error: '缺少任务ID'
-      }, { status: 400 })
+    // 支持通过 query param 删除单个任务
+    if (taskId) {
+      const success = deleteScheduledTask(taskId)
+      if (success) {
+        return NextResponse.json({ success: true, message: '任务删除成功' })
+      } else {
+        return NextResponse.json({ success: false, error: '任务删除失败' }, { status: 500 })
+      }
+    }
+
+    // 支持通过 JSON body 批量删除
+    const body = await request.json().catch(() => ({}))
+    if (Array.isArray(body.ids)) {
+      const success = deleteScheduledTasks(body.ids)
+      if (success) {
+        return NextResponse.json({
+          success: true,
+          message: `批量删除 ${body.ids.length} 个任务成功`
+        })
+      } else {
+        return NextResponse.json({
+          success: false,
+          error: '批量删除任务失败'
+        }, { status: 500 })
+      }
     }
     
-    const success = deleteScheduledTask(taskId)
-    
-    if (success) {
-      return NextResponse.json({
-        success: true,
-        message: '任务删除成功'
-      })
-    } else {
-      return NextResponse.json({
-        success: false,
-        error: '任务删除失败'
-      }, { status: 500 })
-    }
+    return NextResponse.json({
+      success: false,
+      error: '缺少任务ID或ID列表'
+    }, { status: 400 })
   } catch (error) {
-    
     return NextResponse.json({
       success: false,
       error: '删除定时任务失败'
